@@ -33,7 +33,7 @@
 │   ├─ snapshot 备份、回滚                                                         │
 │   └─ reload   部署编排 + 平台重载适配器接口                                       │
 │        │                                                                        │
-│  librime（内嵌，librime-sys 绑定）：校验、预览、deploy、配置读写、词库管理          │
+│  librime（内嵌，经自写 C shim 直连）：校验、预览、deploy、配置读写、词库管理          │
 └───────────────────────────────┬───────────────────────────────────────────────┘
                                 │ 读写用户 Rime 目录（~/Library/Rime、%APPDATA%\Rime）
                                 │ + 部署后通知外壳重载
@@ -246,7 +246,7 @@ patch:
 
 ## 7. librime 嵌入与 Rust 绑定
 
-**绑定**：`librime-sys` 0.5.0（Rime 作者 lotem 维护，2026-11 更新）+ `qieyun-kit` 之上的安全封装。不采用 `rime-api`（2024 停更）。
+**绑定**：`crates/qieyun-ffi` 中自写 C shim 直连官方 librime，再由 Rust 安全封装。不采用第三方 Rust sys 绑定或已停更的 `rime-api`。
 
 **暴露面（最小）**：`setup/initialize/finalize`、session 生命周期、`get_commit/get_context/select_candidate`、`config_*` 读写、`deployer_initialize/deploy`、`user_dict`/`sync`。
 

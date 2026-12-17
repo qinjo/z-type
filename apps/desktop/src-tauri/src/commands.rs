@@ -772,7 +772,9 @@ pub fn apply_input_settings(
     settings: InputSettings,
     adopt: Option<bool>,
 ) -> Result<WriteDto, CommandError> {
-    settings.validate().map_err(|e| CommandError::new("invalid", e.to_string()))?;
+    settings
+        .validate()
+        .map_err(|e| CommandError::new("invalid", e.to_string()))?;
     let ctx = Ctx::resolve();
     let root = read_default_custom(&ctx)?;
     let edits = settings.edits(&root);
@@ -965,8 +967,7 @@ pub fn apply_fuzzy_settings(
     }
 
     let algebra = fuzzy::build(&detail.algebra, &parsed);
-    let value = serde_yaml::to_value(&algebra)
-        .map_err(|e| CommandError::other(e.to_string()))?;
+    let value = serde_yaml::to_value(&algebra).map_err(|e| CommandError::other(e.to_string()))?;
 
     let mut files = BTreeMap::new();
     files.insert(

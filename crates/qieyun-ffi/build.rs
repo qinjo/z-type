@@ -15,8 +15,13 @@ fn main() {
         .map(PathBuf::from)
         .unwrap_or_else(|_| manifest.join("../../.deps/librime-prebuilt/dist"));
 
-    let include = dist.join("include");
-    let lib = dist.join("lib");
+    // Dependency resolution shape: (include_dir, lib_dir, linked_bool).
+    let include = env::var("LIBRIME_INCLUDE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| dist.join("include"));
+    let lib = env::var("LIBRIME_LIB_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| dist.join("lib"));
     let header = include.join("rime_api.h");
 
     let use_real = header.is_file() && has_librime_lib(&lib);
@@ -77,6 +82,10 @@ fn main() {
     println!("cargo:rerun-if-changed=src/shim.c");
     println!("cargo:rerun-if-changed=src/shim_stub.c");
     println!("cargo:rerun-if-env-changed=LIBRIME_DIST");
+    println!("cargo:rerun-if-env-changed=LIBRIME_INCLUDE_DIR");
+    println!("cargo:rerun-if-env-changed=LIBRIME_LIB_DIR");
+    println!("cargo:rerun-if-changed={}", header.display());
+    println!("cargo:rerun-if-changed={}", lib.display());
 }
 
 fn has_librime_lib(lib: &std::path::Path) -> bool {

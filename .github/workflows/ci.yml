@@ -47,12 +47,23 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: 准备 librime（官方预编译包）
         run: ./scripts/build-librime-macos.sh
+      - name: 断言 librime 产物存在
+        run: |
+          test -f .deps/librime-prebuilt/dist/include/rime_api.h
+          test -f .deps/librime-prebuilt/dist/lib/librime.1.dylib
+          test -x .deps/librime-prebuilt/dist/bin/rime_deployer
       - name: GUI 写出的 patch 必须被 librime 接受
         run: |
-          QIEYUN_RIME_DEPLOYER="$PWD/.deps/librime-prebuilt/dist/bin/rime_deployer" \
+          QIEYUN_REQUIRE_LIBRIME=1 QIEYUN_RIME_DEPLOYER="$PWD/.deps/librime-prebuilt/dist/bin/rime_deployer" \
             cargo test -p qieyun-kit --test deploy_contract -- --nocapture
       - name: 进程内引擎（FFI）打字闭环
-        run: cargo test -p qieyun-ffi -- --nocapture
+        run: QIEYUN_REQUIRE_LIBRIME=1 cargo test -p qieyun-ffi -- --nocapture
       - name: Tauri 后端（含引擎单例与 rpath）
         working-directory: apps/desktop/src-tauri
-        run: cargo test -- --nocapture
+        run: cargo fmt -- --check
+      - name: Tauri clippy
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Tauri test
+        working-directory: apps/desktop/src-tauri
+        run: QIEYUN_REQUIRE_LIBRIME=1 cargo test -- --nocapture

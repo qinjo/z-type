@@ -75,9 +75,20 @@ engine:
     dir
 }
 
+fn require_librime() -> bool {
+    if qieyun_ffi::linked() {
+        return true;
+    }
+    if std::env::var_os("QIEYUN_REQUIRE_LIBRIME").is_some() {
+        panic!("真实 librime FFI 测试需要 librime 产物");
+    }
+    eprintln!("忽略：本次构建未链接 librime（stub）");
+    false
+}
+
 #[test]
 fn in_process_deploy_and_type_nihao() {
-    if !qieyun_ffi::linked() {
+    if !require_librime() {
         eprintln!("跳过：本次构建未链接 librime（stub）");
         return;
     }
@@ -118,7 +129,7 @@ fn in_process_deploy_and_type_nihao() {
 /// `cargo test -p qieyun-ffi` 会运行它，能编译过就说明借用没生效。
 #[test]
 fn dropping_session_leaves_engine_usable() {
-    if !qieyun_ffi::linked() {
+    if !require_librime() {
         eprintln!("跳过：本次构建未链接 librime（stub）");
         return;
     }
@@ -158,7 +169,7 @@ fn dropping_session_leaves_engine_usable() {
 
 #[test]
 fn deploy_reports_failure_on_missing_dirs() {
-    if !qieyun_ffi::linked() {
+    if !require_librime() {
         eprintln!("跳过：本次构建未链接 librime（stub）");
         return;
     }
@@ -174,7 +185,7 @@ fn deploy_reports_failure_on_missing_dirs() {
 
 #[test]
 fn options_and_schema_are_readable() {
-    if !qieyun_ffi::linked() {
+    if !require_librime() {
         eprintln!("跳过：本次构建未链接 librime（stub）");
         return;
     }

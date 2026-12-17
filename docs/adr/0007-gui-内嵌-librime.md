@@ -1,9 +1,9 @@
 # ADR-0007 GUI 内嵌 librime 做校验、预览与部署
 
-- 状态：已接受（2026-11-11）
+- 状态：已接受（2026-11-11），绑定方式由 ADR-0016 更新
 
 ## 决策
-GUI 通过 `librime-sys`（Rime 作者维护，2026-11 更新）链接 librime，审计三点：
+GUI 通过自写 C shim 直连官方 librime，审计三点：
 1. 保存前校验（方案引用是否存在、patch 是否合法）；
 2. 保存后 `deployer_initialize() → deploy()`；
 3. 预览：用临时 session 试打字，展示候选效果。
@@ -17,4 +17,4 @@ GUI 通过 `librime-sys`（Rime 作者维护，2026-11 更新）链接 librime�
 
 ## 后果
 - 需要随 GUI 分发 librime 及其依赖；双实例部署需锁（ADR-0008 / 架构 §6.3）。
-- Rust 绑定只用最小 API 面（ADR-0010）。
+- Rust 侧只通过最小 API 面访问 shim（ADR-0016）。

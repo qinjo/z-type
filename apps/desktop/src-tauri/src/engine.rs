@@ -235,14 +235,28 @@ mod tests {
         TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn require_librime() -> bool {
+        if qieyun_ffi::linked() {
+            return true;
+        }
+        if std::env::var_os("QIEYUN_REQUIRE_LIBRIME").is_some() {
+            panic!("真实 librime 引擎测试需要 librime 产物");
+        }
+        eprintln!("忽略：未链接 librime");
+        false
+    }
+
     fn fixture() -> PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "qieyun-engine-{}-{}",
+            "qieyun-engine-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
-                .as_millis()
+                .as_millis(),
+            SEQ.fetch_add(1, Ordering::Relaxed),
         ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -279,7 +293,7 @@ mod tests {
     #[test]
     fn preview_types_and_rebuilds_engine_on_dir_change() {
         let _guard = serial();
-        if !qieyun_ffi::linked() {
+        if !require_librime() {
             eprintln!("跳过：未链接 librime");
             return;
         }
@@ -310,7 +324,7 @@ mod tests {
     #[test]
     fn preview_commit_returns_text() {
         let _guard = serial();
-        if !qieyun_ffi::linked() {
+        if !require_librime() {
             eprintln!("跳过：未链接 librime");
             return;
         }
@@ -324,7 +338,7 @@ mod tests {
     #[test]
     fn preview_rejects_unknown_schema_instead_of_silently_wrong() {
         let _guard = serial();
-        if !qieyun_ffi::linked() {
+        if !require_librime() {
             eprintln!("跳过：未链接 librime");
             return;
         }

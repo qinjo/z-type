@@ -56,6 +56,14 @@ fn deployer() -> Option<PathBuf> {
         .filter(|p| p.is_file())
 }
 
+fn require_deployer() -> Option<PathBuf> {
+    let deployer = deployer();
+    if deployer.is_none() && std::env::var_os("QIEYUN_REQUIRE_LIBRIME").is_some() {
+        panic!("真实 librime 契约测试需要 QIEYUN_RIME_DEPLOYER");
+    }
+    deployer
+}
+
 /// 启动部署器。预编译包里的 `rime_deployer` 通过 `@rpath/librime.1.dylib` 找库，
 /// 所以要把同级 `lib/` 目录加进 DYLD_LIBRARY_PATH（Linux 同理用 LD_LIBRARY_PATH）。
 fn run_deployer(deployer: &Path, user: &Path) -> std::process::Output {
@@ -88,7 +96,7 @@ fn run_deployer(deployer: &Path, user: &Path) -> std::process::Output {
 
 #[test]
 fn gui_patch_is_accepted_by_librime() {
-    let Some(deployer) = deployer() else {
+    let Some(deployer) = require_deployer() else {
         eprintln!("跳过：未设置 QIEYUN_RIME_DEPLOYER");
         return;
     };
@@ -140,7 +148,7 @@ fn gui_patch_is_accepted_by_librime() {
 
 #[test]
 fn deployer_rejects_broken_patch_and_we_can_report_it() {
-    let Some(deployer) = deployer() else {
+    let Some(deployer) = require_deployer() else {
         eprintln!("跳过：未设置 QIEYUN_RIME_DEPLOYER");
         return;
     };
@@ -179,7 +187,7 @@ fn exists(p: impl AsRef<Path>) -> bool {
 /// 证明"启用/停用方案"真的会被 librime 采用：schema_list 里有的方案才会被编译。
 #[test]
 fn schema_list_controls_what_gets_compiled() {
-    let Some(deployer) = deployer() else {
+    let Some(deployer) = require_deployer() else {
         eprintln!("跳过：未设置 QIEYUN_RIME_DEPLOYER");
         return;
     };

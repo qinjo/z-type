@@ -11,11 +11,12 @@ cd "$ROOT"
 SQUIRREL_URL="${SQUIRREL_URL:-https://github.com/rime/squirrel.git}"
 WEASEL_URL="${WEASEL_URL:-https://github.com/rime/weasel.git}"
 # ⚠️ 占位：接入时替换为具体 tag/commit
-SQUIRREL_REF="${SQUIRREL_REF:-master}"
-WEASEL_REF="${WEASEL_REF:-master}"
+SQUIRREL_REF="${SQUIRREL_REF:-}"
+WEASEL_REF="${WEASEL_REF:-}"
 
-if [ "$SQUIRREL_REF" = "master" ] || [ "$WEASEL_REF" = "master" ]; then
-  echo "⚠️  仍在使用 master。发布前请 pin 到 tag/commit。" >&2
+if [ -z "$SQUIRREL_REF" ] || [ -z "$WEASEL_REF" ] || [ "$SQUIRREL_REF" = "master" ] || [ "$WEASEL_REF" = "master" ]; then
+  echo "错误：必须通过 SQUIRREL_REF 和 WEASEL_REF 提供明确的 tag 或 commit，拒绝使用默认分支。" >&2
+  exit 2
 fi
 
 add() {
