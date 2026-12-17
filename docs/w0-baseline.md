@@ -85,3 +85,15 @@ W0 的基线没有修改源码逻辑。它只记录当前环境能证明和不�
 | bundle dynamic link | PASS | app contains `Contents/Frameworks/librime.1.dylib`; binary links `@rpath/librime.1.dylib`; dylib install name matches |
 
 说明：Tauri 应用包使用 `--no-sign`，因此只验证构建、嵌入和链接，不验证签名、公证或安装后运行。
+
+## 本机运行验证（2026-12-17）
+
+| 检查 | 结果 | 证据 |
+|---|---|---|
+| 启动 macOS app bundle | PASS | `open -n` 后 `qieyun-studio` 进程保持运行 |
+| 加载嵌入 librime | PASS | `lsof` 显示 app 进程加载 `Contents/Frameworks/librime.1.dylib` |
+| WebKit 页面加载 | PASS | macOS 日志显示 WebPageProxy 页面可见、页面加载完成、WebProcess 内存与 CPU 记录 |
+| UI 自动化点击 | BLOCKED | 当前环境未授权 `osascript` 辅助访问；仓库也没有 Playwright/Cypress harness |
+| 截图 | BLOCKED | 当前无可用显示采集权限，`screencapture` 返回 `could not create image from display` |
+
+这次验证证明 app 能启动、能加载前端页面、能加载嵌入 librime。它没有证明 UI 点击流程或真实用户目录写入，因为辅助访问和屏幕采集权限不可用。验证完成后已终止 app 进程。
