@@ -39,12 +39,28 @@ fn state() -> &'static Mutex<Inner> {
 
 fn lock() -> MutexGuard<'static, Inner> {
     // 中毒说明上一次调用 panic 了；librime 的全局状态此时不可信，直接重建。
-    state().lock().unwrap_or_else(|poisoned| {
-        let mut inner = poisoned.into_inner();
-        inner.engine = None;
-        inner.dirs = None;
-        state().lock().unwrap_or_else(|p| p.into_inner())
-    })
+    match state().lock() {
+        Ok(inner) => inner,
+        Err(poisoned) => {
+            let mut inner = poisoned.into_inner();
+            inner.engine = None;
+            inner.dirs = None;
+            inner
+        }
+    }
+}
+
+/// Holds the engine mutex for the full duration of an external deploy.
+/// This prevents preview from recreating librime while the deployer runs.
+pub struct ExternalDeployGuard {
+    _guard: MutexGuard<'static, Inner>,
+}
+
+pub fn prepare_external_deploy() -> ExternalDeployGuard {
+    let mut inner = lock();
+    inner.engine = None;
+    inner.dirs = None;
+    ExternalDeployGuard { _guard: inner }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -70,11 +86,10 @@ pub fn status() -> EngineStatus {
     }
 }
 
-/// 预期要用的 (user, shared)。shared 缺失时退回 user（plum 安装形态）——
-/// 这也是 FFI 探针验证过的可用组合。
+/// 预期要用的 (user, shared)。调用方传入 `None` 表示已确认没有独立 shared
+/// 目录，此时退回 user 是已知 plum 安装形态。显式传入的路径不再因缺失而静默改写。
 pub fn resolve_dirs(user_dir: &Path, shared_dir: Option<&Path>) -> (PathBuf, PathBuf) {
     let shared = shared_dir
-        .filter(|d| d.is_dir())
         .map(Path::to_path_buf)
         .unwrap_or_else(|| user_dir.to_path_buf());
     (user_dir.to_path_buf(), shared)

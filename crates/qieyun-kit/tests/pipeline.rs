@@ -50,13 +50,13 @@ fn full_config_lifecycle() {
     let edits = theme.edits(Platform::Macos);
     let text = fs::read_to_string(&target).unwrap();
     assert!(
-        state.detect_drift(file, &text).is_empty(),
+        state.detect_drift(file, &text).unwrap().is_empty(),
         "首次没有托管键，不该有漂移"
     );
 
     let after = apply_edits(&text, &edits, CreatePolicy::Reject).unwrap();
     fs::write(&target, &after).unwrap();
-    state.record_edits(file, &after, &edits, &now);
+    state.record_edits(file, &after, &edits, &now).unwrap();
 
     assert!(after.contains("# 用户手写的注释：不许动"));
     assert!(!after.contains("  style/font_point: 8"));
@@ -66,14 +66,14 @@ fn full_config_lifecycle() {
     // 2) 幂等 + 无漂移
     let again = apply_edits(&after, &theme.edits(Platform::Macos), CreatePolicy::Reject).unwrap();
     assert_eq!(again, after);
-    assert!(state.detect_drift(file, &again).is_empty());
+    assert!(state.detect_drift(file, &again).unwrap().is_empty());
 
     // 3) 用户手改托管键 → 漂移被检出（调用方应中止写入并要求确认）
     let hand_edited = again.replace(
         "style/color_scheme: qieyun_dark",
         "style/color_scheme: native",
     );
-    assert_eq!(state.detect_drift(file, &hand_edited).len(), 1);
+    assert_eq!(state.detect_drift(file, &hand_edited).unwrap().len(), 1);
 
     // 4) 快照 → 破坏 → 恢复
     let before_restore = fs::read_to_string(&target).unwrap();

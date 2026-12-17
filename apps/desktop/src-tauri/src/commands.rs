@@ -208,6 +208,9 @@ pub fn create_snapshot(note: String) -> Result<SnapshotCreatedDto, String> {
 pub fn deploy() -> Result<DeployDto, String> {
     let ctx = Ctx::resolve();
     let _lock = DeployLock::acquire(&Workspace::new(&ctx.user_dir))?;
+    // 子进程 deploy 也会操作 librime 的进程级全局状态。与进程内 deploy
+    // 保持同一生命周期：先销毁现有引擎，部署结束后保持干净，下一次预览再重建。
+    let _engine_deploy = engine::prepare_external_deploy();
     // librime 的 WorkspaceUpdate 按「秒级 mtime」判断配置是否变化；
     // 同一秒内连续部署会被判定为"无变化"而跳过。这里对齐到下一秒边界，
     // 保证用户点两次「保存并部署」时第二次一定生效。
@@ -238,7 +241,6 @@ pub fn deploy() -> Result<DeployDto, String> {
 
     // 落盘，让「诊断与日志」页在子进程部署后也能看到真实日志（审查报告 P2）
     write_deploy_log(&ctx, &log);
-
     Ok(DeployDto {
         ok: output.status.success(),
         log,
@@ -1135,8 +1137,12 @@ pub fn restore_snapshot(snapshot_id: String) -> Result<RestoreResultDto, String>
                 .map(|k| k.to_string())
                 .collect();
             for key in keys {
-                if qieyun_kit::patch::current_hash(&text, &key).is_some() {
-                    state.record(&file, &key, &text, &now);
+                if qieyun_kit::patch::current_hash(&text, &key)
+                    .ok()
+                    .flatten()
+                    .is_some()
+                {
+                    let _ = state.record(&file, &key, &text, &now);
                     refreshed_keys += 1;
                 } else {
                     state.forget(&file, &key);

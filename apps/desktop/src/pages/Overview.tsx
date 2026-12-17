@@ -6,9 +6,10 @@ import { PageHeader } from "@/components/PageHeader";
 import { PlaceholderNote } from "@/components/PlaceholderNote";
 import { TakeoverBanner } from "@/components/TakeoverBanner";
 import { TypingLab } from "@/components/TypingLab";
-import { healthChecks } from "@/lib/demo-data";
 import { ipc } from "@/lib/ipc";
+import { errorMessage, toast } from "@/lib/toast";
 import { useIpcQuery } from "@/lib/useIpcQuery";
+import { useState } from "react";
 
 const statusTone = {
   ok: "ok",
@@ -26,9 +27,53 @@ export function Overview() {
   const env = useIpcQuery(() => ipc.getEnvInfo());
   const profile = useIpcQuery(() => ipc.scanProfile());
   const snapshots = useIpcQuery(() => ipc.listSnapshots());
+  const report = useIpcQuery(() => ipc.runDiagnostics());
+  const [confirmingRestore, setConfirmingRestore] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
 
   const enabledCount = profile.data?.schemas.filter((schema) => schema.enabled).length ?? 0;
-  const failed = healthChecks.filter((check) => check.status !== "ok").length;
+  const failed = report.data?.fail ?? 0;
+  const checks = report.data?.checks ?? [];
+
+  async function createSnapshot() {
+    setBusy("snapshot");
+    try {
+      const result = await ipc.createSnapshot("手动快照（概览）");
+      snapshots.reload();
+      toast(`快照已创建：${result.id}`, "ok");
+    } catch (error) {
+      toast(`创建快照失败：${errorMessage(error)}`, "danger");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function deploy() {
+    setBusy("deploy");
+    try {
+      const result = await ipc.deploy();
+      toast(result.ok ? "部署完成" : "部署失败，请查看日志", result.ok ? "ok" : "danger");
+    } catch (error) {
+      toast(`部署失败：${errorMessage(error)}`, "danger");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function restoreSnapshot(id: string) {
+    setBusy("restore");
+    try {
+      await ipc.restoreSnapshot(id);
+      setConfirmingRestore(null);
+      snapshots.reload();
+      report.reload();
+      toast("快照已恢复", "ok");
+    } catch (error) {
+      toast(`恢复失败：${errorMessage(error)}`, "danger");
+    } finally {
+      setBusy(null);
+    }
+  }
 
   return (
     <div className="space-y-5">
@@ -40,6 +85,7 @@ export function Overview() {
             env.reload();
             profile.reload();
             snapshots.reload();
+            report.reload();
           }}>
             <Icon name="search" size={14} />
             重新扫描
@@ -106,18 +152,18 @@ export function Overview() {
 
         <Card
           title="体检状态"
-          description={`${healthChecks.length - failed} 项通过 · ${failed} 项需关注`}
+          description={report.data ? `${report.data.ok} 项通过 · ${report.data.warn + report.data.fail} 项需关注` : "run_diagnostics()"}
           actions={
-            <Badge tone={failed > 0 ? "warn" : "ok"} dot>
-              {failed > 0 ? "需处理" : "健康"}
+            <Badge tone={report.error || failed > 0 ? "warn" : "ok"} dot>
+              {report.loading ? "体检中" : report.error ? "不可用" : failed > 0 ? "需处理" : "健康"}
             </Badge>
           }
         >
           <ul className="space-y-2.5">
-            {healthChecks.slice(0, 4).map((check) => (
+            {checks.slice(0, 4).map((check) => (
               <li key={check.id} className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="truncate text-xs text-text">{check.label}</p>
+                  <p className="truncate text-xs text-text">{check.title}</p>
                   <p className="truncate text-2xs text-faint">{check.detail}</p>
                 </div>
                 <Badge tone={statusTone[check.status]}>{statusLabel[check.status]}</Badge>
@@ -132,7 +178,7 @@ export function Overview() {
           title="最近快照"
           description="每次写入 custom.yaml 前的自动备份"
           actions={
-            <Button size="sm" variant="ghost">
+            <Button size="sm" variant="ghost" onClick={createSnapshot} disabled={busy !== null}>
               <Icon name="plus" size={14} />
               新建快照
             </Button>
@@ -152,9 +198,14 @@ export function Overview() {
                     {snapshot.id} · {snapshot.created_at}
                   </p>
                 </div>
-                <Button size="sm" variant="ghost">
-                  恢复
-                </Button>
+                {confirmingRestore === snapshot.id ? (
+                  <span className="flex items-center gap-1">
+                    <Button size="sm" variant="danger" onClick={() => restoreSnapshot(snapshot.id)} disabled={busy !== null}>确认</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setConfirmingRestore(null)} disabled={busy !== null}>取消</Button>
+                  </span>
+                ) : (
+                  <Button size="sm" variant="ghost" onClick={() => setConfirmingRestore(snapshot.id)} disabled={busy !== null}>恢复</Button>
+                )}
               </li>
             ))}
           </ul>
@@ -162,19 +213,19 @@ export function Overview() {
 
         <Card title="快捷操作" description="常用入口">
           <div className="grid grid-cols-2 gap-2">
-            <Button variant="secondary" className="justify-start">
+            <Button variant="secondary" className="justify-start" onClick={deploy} disabled={busy !== null}>
               <Icon name="deploy" size={15} />
               部署配置
             </Button>
-            <Button variant="secondary" className="justify-start">
+            <Button variant="secondary" className="justify-start" onClick={() => env.data && ipc.revealPath(env.data.rime_user_dir)} disabled={!env.data}>
               <Icon name="folder" size={15} />
               打开目录
             </Button>
-            <Button variant="secondary" className="justify-start">
+            <Button variant="secondary" className="justify-start" onClick={report.reload} disabled={report.loading}>
               <Icon name="diagnostics" size={15} />
               运行体检
             </Button>
-            <Button variant="secondary" className="justify-start">
+            <Button variant="secondary" className="justify-start" onClick={() => { window.location.hash = "#/diagnostics"; }}>
               <Icon name="external" size={15} />
               查看日志
             </Button>

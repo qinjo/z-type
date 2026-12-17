@@ -75,6 +75,8 @@ pub enum PatchError {
         #[source]
         source: serde_yaml::Error,
     },
+    #[error("写回键 `{key}` 后值校验失败：{reason}")]
+    Validation { key: String, reason: String },
 }
 
 const DEFAULT_INDENT: usize = 2;
@@ -250,6 +252,10 @@ fn find_key(
                                 j += 1;
                                 last_content_end = j;
                             }
+                            Some(ind) if ind == indent && l.trim_start().starts_with('-') => {
+                                j += 1;
+                                last_content_end = j;
+                            }
                             _ => break,
                         }
                     }
@@ -410,9 +416,9 @@ pub fn value_hash(value: &Value) -> String {
 }
 
 /// 文件里某个键当前值的 hash；键不存在返回 None。
-pub fn current_hash(text: &str, key: &str) -> Option<String> {
-    let root = parse_root(text).ok()?;
-    get_patch_value(&root, key).map(value_hash)
+pub fn current_hash(text: &str, key: &str) -> Result<Option<String>, PatchError> {
+    let root = parse_root(text)?;
+    Ok(get_patch_value(&root, key).map(value_hash))
 }
 
 #[cfg(test)]
@@ -684,7 +690,7 @@ patch:
         .unwrap();
         let after_hash = current_hash(&after, "style/font_point").unwrap();
         assert_ne!(before, after_hash);
-        assert_eq!(current_hash(SAMPLE, "nope"), None);
+        assert_eq!(current_hash(SAMPLE, "nope").unwrap(), None);
     }
 
     #[test]

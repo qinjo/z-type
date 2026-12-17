@@ -531,6 +531,12 @@ export function hasTauriBackend(): boolean {
   return "__TAURI_INTERNALS__" in w || "__TAURI__" in w;
 }
 
+export type BackendMode = "mock" | "tauri";
+
+export function getBackendMode(): BackendMode {
+  return hasTauriBackend() ? "tauri" : "mock";
+}
+
 /** 当前是否运行在 mock 降级模式（后端未接入）。 */
 export const usingMockBackend = !hasTauriBackend();
 
@@ -1416,6 +1422,24 @@ async function call<K extends IpcCommand>(
   mock: () => IpcContract[K]["result"],
 ): Promise<IpcContract[K]["result"]> {
   if (!hasTauriBackend()) {
+    const writeCommands: IpcCommand[] = [
+      "create_snapshot",
+      "deploy",
+      "write_gui_config",
+      "accept_takeover",
+      "apply_theme",
+      "apply_input_settings",
+      "apply_fuzzy_settings",
+      "apply_and_deploy",
+      "restore_snapshot",
+      "write_raw_file",
+      "reset_managed_keys",
+      "clear_deploy_lock",
+      "deploy_in_process",
+    ];
+    if (writeCommands.includes(command) && !import.meta.env.DEV) {
+      throw new IpcError(command, "后端不可用：请在 Tauri 应用中执行此写入操作。");
+    }
     // 模拟一点点网络/进程延迟，避免 loading 状态闪一下就消失。
     await delay(120);
     return mock();

@@ -60,6 +60,12 @@ qz_engine* qz_create(const char* user_dir, const char* shared_dir) {
   e->api = api;
   e->user_dir = strdup(user_dir);
   e->shared_dir = strdup(shared_dir);
+  if (!e->user_dir || !e->shared_dir) {
+    free(e->user_dir);
+    free(e->shared_dir);
+    free(e);
+    return NULL;
+  }
 
   RimeTraits t;
   qz_traits(&t, e->user_dir, e->shared_dir);

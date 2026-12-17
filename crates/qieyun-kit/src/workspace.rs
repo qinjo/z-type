@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::manifest::{Drift, State};
-use crate::patch::{apply_edits, CreatePolicy, Edit};
+use crate::patch::{apply_edits, get_patch_value, parse_root, value_hash, CreatePolicy, Edit};
 use crate::{snapshot, time};
 
 pub const META_DIR: &str = ".qieyun";
@@ -160,9 +160,14 @@ impl Workspace {
         Ok(self.user_dir.join(name))
     }
 
-    pub fn drift_for(&self, file: &str, state: &State) -> Vec<Drift> {
+    pub fn drift_for(&self, file: &str, state: &State) -> Result<Vec<Drift>, WriteError> {
         let text = std::fs::read_to_string(self.user_dir.join(file)).unwrap_or_default();
-        state.detect_drift(file, &text)
+        state
+            .detect_drift(file, &text)
+            .map_err(|source| WriteError::Patch {
+                file: file.to_string(),
+                source,
+            })
     }
 
     /// 应用一批写入意图（默认遇到未托管键冲突就中止）。
@@ -214,7 +219,12 @@ impl Workspace {
             let (before, existed) = self.read_optional(name, &path)?;
 
             // 1a) 已托管键被手改 → 漂移
-            let drift = state.detect_drift(name, &before);
+            let drift = state
+                .detect_drift(name, &before)
+                .map_err(|source| WriteError::Patch {
+                    file: name.clone(),
+                    source,
+                })?;
             if !drift.is_empty() {
                 match policy {
                     ConflictPolicy::Abort => {
@@ -227,7 +237,12 @@ impl Workspace {
                         // 用户已确认"用切韵的值覆盖"：把当前值重新登记为基线，
                         // 否则同一次写入会立刻再次被判为漂移（死路）。
                         for key in drift.iter().map(|d| d.key()) {
-                            state.record(name, key, &before, &now);
+                            state.record(name, key, &before, &now).map_err(|source| {
+                                WriteError::Patch {
+                                    file: name.clone(),
+                                    source,
+                                }
+                            })?;
                         }
                     }
                 }
@@ -235,7 +250,12 @@ impl Workspace {
 
             // 1b) 文件里有、但从未托管的键 → 必须先确认，绝不静默覆盖
             let keys: Vec<&str> = edits.iter().map(|e| e.key()).collect();
-            let unmanaged = state.detect_unmanaged(name, &before, &keys);
+            let unmanaged = state
+                .detect_unmanaged(name, &before, &keys)
+                .map_err(|source| WriteError::Patch {
+                    file: name.clone(),
+                    source,
+                })?;
             if !unmanaged.is_empty() {
                 match policy {
                     ConflictPolicy::Abort => {
@@ -247,7 +267,12 @@ impl Workspace {
                     ConflictPolicy::Adopt => {
                         // 用户已确认：把旧值登记为"托管"，随后正常覆盖
                         for key in &unmanaged {
-                            state.record(name, key, &before, &now);
+                            state.record(name, key, &before, &now).map_err(|source| {
+                                WriteError::Patch {
+                                    file: name.clone(),
+                                    source,
+                                }
+                            })?;
                         }
                     }
                 }
@@ -259,6 +284,45 @@ impl Workspace {
                     source: e,
                 }
             })?;
+            let parsed = parse_root(&after).map_err(|source| WriteError::Patch {
+                file: name.clone(),
+                source,
+            })?;
+            for edit in edits {
+                let actual = get_patch_value(&parsed, edit.key());
+                match edit {
+                    Edit::Remove { .. } if actual.is_some() => {
+                        return Err(WriteError::Patch {
+                            file: name.clone(),
+                            source: crate::patch::PatchError::Validation {
+                                key: edit.key().to_string(),
+                                reason: "键仍然存在".into(),
+                            },
+                        })
+                    }
+                    Edit::Set { value, .. }
+                        if actual.map(value_hash) != Some(value_hash(value)) =>
+                    {
+                        return Err(WriteError::Patch {
+                            file: name.clone(),
+                            source: crate::patch::PatchError::Validation {
+                                key: edit.key().to_string(),
+                                reason: "读回值不一致".into(),
+                            },
+                        })
+                    }
+                    Edit::SetRaw { .. } if actual.is_none() => {
+                        return Err(WriteError::Patch {
+                            file: name.clone(),
+                            source: crate::patch::PatchError::Validation {
+                                key: edit.key().to_string(),
+                                reason: "键未写入".into(),
+                            },
+                        })
+                    }
+                    _ => {}
+                }
+            }
             pending.push(PendingFile {
                 name: name.clone(),
                 path,
@@ -294,7 +358,12 @@ impl Workspace {
         }
 
         for item in &pending {
-            state.record_edits(&item.name, &item.after, &item.edits, &now);
+            state
+                .record_edits(&item.name, &item.after, &item.edits, &now)
+                .map_err(|source| WriteError::Patch {
+                    file: item.name.clone(),
+                    source,
+                })?;
         }
         if let Err(e) = state.save(&self.state_path()) {
             let rolled = Self::rollback(&committed);
@@ -392,6 +461,55 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.clone()))
             .collect()
+    }
+
+    #[test]
+    fn same_indent_sequence_is_replaced_without_orphans() {
+        let before = "patch:\n  schema_list:\n  - schema: old\n  other: 1\n";
+        let after = apply_edits(
+            before,
+            &[Edit::set(
+                "schema_list",
+                serde_yaml::from_str::<serde_yaml::Value>("[{schema: new}]").unwrap(),
+            )],
+            CreatePolicy::Reject,
+        )
+        .unwrap();
+        let root = crate::patch::parse_root(&after).unwrap();
+        assert_eq!(
+            crate::patch::get_patch_value(&root, "schema_list")
+                .unwrap()
+                .as_sequence()
+                .unwrap()[0]["schema"],
+            "new"
+        );
+        assert!(!after.contains("schema: old"));
+    }
+
+    #[test]
+    fn same_indent_sequence_remove_does_not_leave_orphan_items() {
+        let before = "patch:\n  schema_list:\n  - schema: old\n  other: 1\n";
+        let after =
+            apply_edits(before, &[Edit::remove("schema_list")], CreatePolicy::Reject).unwrap();
+        let root = crate::patch::parse_root(&after).unwrap();
+        assert!(crate::patch::get_patch_value(&root, "schema_list").is_none());
+        assert!(!after.contains("schema: old"));
+    }
+
+    #[test]
+    fn malformed_input_is_rejected_without_writing() {
+        let w = ws("malformed-input");
+        let path = w.user_dir.join("default.custom.yaml");
+        let before = "patch:\n  broken: [\n";
+        std::fs::write(&path, before).unwrap();
+        let err = w
+            .write_patch(
+                &files(&[("default.custom.yaml", vec![Edit::set("broken", "fixed")])]),
+                None,
+            )
+            .unwrap_err();
+        assert!(matches!(err, WriteError::Patch { .. }));
+        assert_eq!(std::fs::read_to_string(path).unwrap(), before);
     }
 
     #[test]

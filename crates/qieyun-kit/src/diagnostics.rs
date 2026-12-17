@@ -260,9 +260,21 @@ pub fn run(user_dir: &Path, shared_dir: Option<&Path>) -> DiagnosticsReport {
         Ok(state) => {
             let mut missing_keys = Vec::new();
             let mut drifted = Vec::new();
+            let mut parse_failed = false;
             for file in state.files.keys() {
                 let text = std::fs::read_to_string(user_dir.join(file)).unwrap_or_default();
-                for d in state.detect_drift(file, &text) {
+                let Ok(drift) = state.detect_drift(file, &text) else {
+                    report.push(check(
+                        "managed-keys",
+                        "托管键状态",
+                        CheckStatus::Fail,
+                        format!("无法解析托管文件：{file}"),
+                        Some("先修复该 custom.yaml 的 YAML 格式，再重新运行体检。"),
+                    ));
+                    parse_failed = true;
+                    continue;
+                };
+                for d in drift {
                     match d {
                         crate::manifest::Drift::Missing { key } => {
                             missing_keys.push(format!("{file}:{key}"))
@@ -273,7 +285,7 @@ pub fn run(user_dir: &Path, shared_dir: Option<&Path>) -> DiagnosticsReport {
                     }
                 }
             }
-            if missing_keys.is_empty() && drifted.is_empty() {
+            if !parse_failed && missing_keys.is_empty() && drifted.is_empty() {
                 report.push(check(
                     "managed-keys",
                     "托管键状态",
@@ -525,7 +537,9 @@ mod tests {
         let mut state = State::default();
         let text = "patch:\n  style/font_point: 14\n";
         std::fs::write(user.join("squirrel.custom.yaml"), text).unwrap();
-        state.record("squirrel.custom.yaml", "style/font_point", text, "t");
+        state
+            .record("squirrel.custom.yaml", "style/font_point", text, "t")
+            .unwrap();
         state.save(&ws.state_path()).unwrap();
 
         std::fs::write(

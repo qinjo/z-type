@@ -5,22 +5,6 @@
 
 export type Tone = "ok" | "warn" | "danger" | "neutral" | "accent";
 
-export interface HealthCheck {
-  id: string;
-  label: string;
-  detail: string;
-  status: "ok" | "warn" | "fail";
-}
-
-export const healthChecks: HealthCheck[] = [
-  { id: "user-dir", label: "用户配置目录可读", detail: "~/Library/Rime · 12 个文件", status: "ok" },
-  { id: "shared-dir", label: "共享目录已定位", detail: "Squirrel.app/Contents/Resources", status: "ok" },
-  { id: "default-schema", label: "默认方案可加载", detail: "rime_ice · 雾凇拼音", status: "ok" },
-  { id: "build-dir", label: "构建产物是否最新", detail: "build/ 落后于 3 个 custom.yaml", status: "warn" },
-  { id: "userdb", label: "用户词典可写", detail: "rime_ice.userdb · LevelDB", status: "ok" },
-  { id: "plugin", label: "插件目录", detail: "未发现 librime-lua 插件", status: "fail" },
-];
-
 export interface ThemePreset {
   id: string;
   name: string;
